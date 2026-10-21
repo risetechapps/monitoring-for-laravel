@@ -1,0 +1,94 @@
+# Changelog — Monitoring for Laravel
+
+Todas as mudanças notáveis deste projeto estão documentadas neste arquivo.
+O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/)
+e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+---
+
+## [1.0.0] - 2026-10-21
+
+Primeira versão oficial. As versões publicadas antes (até 5.0.1) eram de teste
+e foram retiradas — veja "Vindo das versões de teste" abaixo.
+
+### Captura
+- Watchers de requisição HTTP, exceção, evento, comando, agendamento, job, fila,
+  gate, notificação, e-mail, HTTP client (saída), query lenta e cache — cada um
+  liga/desliga e tem opções em `monitoring.watchers`.
+- Loggly: logger estruturado (`loggly()`, `logglyInfo()`, `logglyError()`...),
+  trait `HasLoggly` para auditoria de models, métricas customizadas
+  (`Monitoring::gauge/increment/histogram`).
+- Entradas agrupadas por batch (request, job, comando); buffer gravado depois da
+  resposta e rascunho em disco (`Support\Spool`, `monitoring:spool-recover`) —
+  processo que morre não perde log.
+- Workers de fila: só jobs que falharam, cada job com o próprio batch.
+- Redação de parâmetros e de chaves do corpo da resposta (`hidden_*`,
+  `monitoring:redact`).
+
+### Volume de dados
+- `user`, `device` e `hostname` gravados uma vez por batch
+  (`dedupe_batch_context`); a API preenche as demais linhas.
+- Exceção com `fingerprint`; repetida na janela
+  (`exceptions.dedupe_window_minutes`, 1440) grava só `occurrence_of`, sem trace.
+- Teto por campo do content (`max_field_kb`, 16).
+- EventWatcher só grava evento com listener da aplicação, com teto por batch
+  (`max_per_batch`) e por payload (`max_payload_kb`); ignora eventos do framework.
+- Cache e gate como contadores por hora (`mode=counters`, Redis `HINCRBY`),
+  sem linha no banco — `GET /monitoring/counters/{cache|gate}`. Gate negado
+  continua gravado (`record_denied`).
+- Amostragem de requests de sucesso (`sample_rate`); erro, lento
+  (`always_record_slower_than_ms`) e request com outra entrada no batch sempre.
+
+### Armazenamento e retenção
+- Drivers `database` (MySQL, PostgreSQL, SQLite) e `single` (arquivo, só escrita).
+- Retenção global e por tipo, com export antes de apagar (CSV/JSON, qualquer
+  disco) e sem export para os tipos de alto volume (`no_export_types`);
+  `keep_unresolved` preserva exceções não resolvidas.
+- PostgreSQL: tabela particionada por dia (`monitoring:partition`) — conversão
+  online com trigger de sincronização, troca com lock de milissegundos,
+  `--dry-run`, `--abort`, `--drop-legacy`; manutenção diária (`--maintain`)
+  cria partições, apaga as vazias (`DROP`, espaço volta ao disco) e roda
+  `VACUUM FULL` nas antigas. JSON em `jsonb`.
+
+### Consulta
+- Rotas HTTP (`Monitoring::routes()`): listagem paginada, busca, filtros por tipo,
+  usuário, tag e período, timeline por tag, comparação, métricas, contadores,
+  export, health check.
+- Exceções resolvidas/reabertas (por entrada ou por classe), com auditoria
+  (`MonitoringEventResolved`, `MonitoringEventUnresolved`,
+  `MonitoringExceptionTypeResolved`, `MonitoringExported`,
+  `MonitoringEntriesRedacted`).
+
+### Alertas e relatórios
+- Slack, Discord e e-mail, enfileirados (um job por canal, com retry), handlers
+  próprios (`AlertHandlerInterface`) e evento `AlertTriggered`.
+- Por entrada, uma vez por chave: exceção nova (por fingerprint,
+  `exception_cooldown_minutes`), request lenta (por rota), job que falhou (por
+  classe), query lenta (por SQL, `slow_query_ms`).
+- Por taxa: pico de exceções, de jobs falhos e de queries lentas, % de erro 5xx
+  no minuto e volume de linhas por tipo na hora. `0` desliga cada limite.
+  Cooldown atômico no cache do monitoring.
+- Relatórios diário/semanal/mensal (`monitoring:report`, `ReportHandlerInterface`,
+  evento `ReportGenerated`).
+
+### Operação
+- `monitoring:stats` (tamanho, volume por tipo e por dia, índices, avisos),
+  `monitoring:diagnose`, `monitoring:test-watchers`, `monitoring:export`,
+  `monitoring:retention`, `monitoring:report`.
+- Middleware `monitoring.disable`, tags globais, desligamento programático.
+
+### Qualidade
+- PHPUnit com SQLite, PostgreSQL, MySQL e Redis reais; Larastan nível 8; Pint.
+
+### Vindo das versões de teste (≤ 5.0.1)
+- Atualize a dependência para `^1.0.0` e rode `php artisan migrate`.
+- Config publicado com `--tag=monitoring-config` (a tag `config` continua valendo).
+- Republique ou revise `config/monitoring.php`: opções novas (contadores,
+  amostragem, dedupe, alertas por taxa, particionamento) só valem com o config
+  novo; watchers de alto volume (`MONITORING_WATCH_EVENTS`, `_CACHE`, `_GATES`)
+  ligados num config antigo continuam gravando — `monitoring:diagnose` avisa.
+- Comportamentos que mudaram: evento sem listener não é mais gravado; cache e
+  gate viram contadores; alertas por taxa passam a sair com os limites padrão;
+  tabela particionada tem PK `(id, created_at)`.
+- Tabela grande no PostgreSQL: `monitoring:stats`, depois
+  `monitoring:partition --dry-run`.

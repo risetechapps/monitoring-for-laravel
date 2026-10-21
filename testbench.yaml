@@ -1,0 +1,4 @@
+# Aplicação do Testbench usada pelo Larastan (composer analyse) — sem o
+# provider, as views `monitoring::` e o config do pacote não existem na análise.
+providers:
+  - RiseTechApps\Monitoring\MonitoringServiceProvider

@@ -1,0 +1,6 @@
+.phpunit.cache
+tests/.env.testing
+/vendor/
+composer.lock
+.idea/
+.claude/settings.local.json

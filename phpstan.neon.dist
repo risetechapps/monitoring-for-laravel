@@ -1,0 +1,38 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+
+    ignoreErrors:
+        # Formato de arrays (array<string, mixed>, array{...}) e generics de
+        # Collection: o código trafega payloads JSON livres; anotar cada um
+        # custaria muito e não pegaria bug. Os demais checks do nível 8 valem.
+        - identifier: missingType.iterableValue
+        - identifier: missingType.generics
+
+        # Trait público para as aplicações (`use HasLoggly;`): o package não o
+        # usa, então o PHPStan não tem onde analisá-lo.
+        -
+            identifier: trait.unused
+            path: src/Traits/HasLoggly/HasLoggly.php
+
+        # make(...$args) repassa os argumentos variádicos a `new static`: a
+        # subclasse IncomingExceptionEntry tem outro construtor e é chamada com
+        # os argumentos dele (ExceptionWatcher).
+        -
+            identifier: new.static
+            path: src/Entry/IncomingEntry.php
+
+        # Connection::eval() do Laravel é ($script, $numberOfKeys, ...$args); o
+        # PHPStan resolve pelo stub do \Redis (phpredis), que tem outra assinatura.
+        -
+            message: '#^(Method|Parameter \#\d \$\w+ of method) Redis::eval\(\)#'
+            path: src/Services/PerformanceMonitoringService.php
+
+        # Idem para Connection::pipeline(callable): o stub do \Redis não tem o callback.
+        -
+            message: '#^Method Redis::pipeline\(\) invoked with 1 parameter, 0 required\.#'
+            path: src/Support/Counters.php

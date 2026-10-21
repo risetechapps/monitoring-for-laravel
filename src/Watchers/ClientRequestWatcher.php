@@ -1,0 +1,267 @@
+<?php
+
+namespace RiseTechApps\Monitoring\Watchers;
+
+use Illuminate\Http\Client\Events\ConnectionFailed;
+use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
+use RiseTechApps\Monitoring\Entry\IncomingEntry;
+use RiseTechApps\Monitoring\Monitoring;
+use RiseTechApps\Monitoring\Traits\FormatsClosure\FormatsClosure;
+use Symfony\Component\HttpFoundation\File\File;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+
+class ClientRequestWatcher extends Watcher
+{
+    use FormatsClosure;
+
+    /** @param \Illuminate\Contracts\Foundation\Application $app */
+    public function register($app): void
+    {
+        $app->make('events')->listen(ConnectionFailed::class, $this->recordFailedRequest(...));
+        $app->make('events')->listen(ResponseReceived::class, $this->recordResponse(...));
+    }
+
+    /**
+     * Record a HTTP Client connection failed request event.
+     *
+     * @param ConnectionFailed $event
+     *
+     * @return void
+     */
+    public function recordFailedRequest(ConnectionFailed $event): void
+    {
+        if (!Monitoring::isEnabled()) return;
+
+        $entry = IncomingEntry::make([
+            'method' => $event->request->method(),
+            'uri' => $event->request->url(),
+            'headers' => $this->headers($event->request->headers()),
+            'payload' => $this->payload($this->input($event->request)),
+        ]);
+
+        Monitoring::recordClientRequest($entry);
+    }
+
+    /**
+     * Record a HTTP Client response.
+     *
+     * @param ResponseReceived $event
+     *
+     * @return void
+     */
+    public function recordResponse(ResponseReceived $event): void
+    {
+        try {
+            if (!Monitoring::isEnabled()) return;
+
+            if ($this->shouldIgnoreHost($event)) return;
+
+            $entry = IncomingEntry::make([
+                'method' => $event->request->method(),
+                'uri' => $event->request->url(),
+                'headers' => $this->headers($event->request->headers()),
+                'payload' => $this->payload($this->input($event->request)),
+                'response_status' => $event->response->status(),
+                'response_headers' => $this->headers($event->response->headers()),
+                'response' => $this->response($event->response),
+                'duration' => $this->duration($event->response),
+            ]);
+
+            Monitoring::recordClientRequest($entry);
+        } catch (\Exception) {
+
+        }
+    }
+
+    protected function shouldIgnoreHost(ResponseReceived|ConnectionFailed $event): bool
+    {
+        $host = $event->request->toPsrRequest()->getUri()->getHost();
+
+        return in_array($host, Arr::get($this->options, 'ignore_hosts', []));
+    }
+
+    protected function eventIsIgnored(string $eventName): bool
+    {
+        return Str::is($this->options['ignore'] ?? [], $eventName);
+    }
+
+    /**
+     * Determine if the content is within the set limits.
+     *
+     * @param string $content
+     *
+     * @return bool
+     */
+    public function contentWithinLimits(string $content): bool
+    {
+        $limit = $this->options['size_limit'] ?? 64;
+
+        return mb_strlen($content) / 1000 <= $limit;
+    }
+
+    /**
+     * Format the given response object.
+     *
+     * @param Response $response
+     *
+     * @return array|string
+     */
+    protected function response(Response $response): array|string
+    {
+        $stream = $response->toPsrResponse()->getBody();
+
+        if (!$stream->isSeekable()) {
+            return 'Stream Response';
+        }
+
+        $content = $response->body();
+
+        $stream->rewind();
+
+        // O limite de tamanho é checado ANTES de qualquer json_decode.
+        // Decodificar primeiro materializa a resposta inteira como array PHP
+        // (várias vezes o tamanho da string) só para descartá-la em seguida.
+        // A maior resposta de API externa vira o pico de memória do request.
+        if (!$this->contentWithinLimits($content)) {
+            return 'Purged By Monitoring';
+        }
+
+        $decoded = json_decode($content, true);
+
+        if (is_array($decoded) && json_last_error() === JSON_ERROR_NONE) {
+            return $this->hideParameters($decoded, Monitoring::$hiddenResponseParameters);
+        }
+
+        unset($decoded);
+
+        if (Str::startsWith(strtolower($response->header('Content-Type')), 'text/plain')) {
+            return $content;
+        }
+
+        if ($response->redirect()) {
+            return 'Redirected to ' . $response->header('Location');
+        }
+
+        if (empty($content)) {
+            return 'Empty Response';
+        }
+
+        return 'HTML Response';
+    }
+
+    /**
+     * Format the given headers.
+     *
+     * @param array $headers
+     *
+     * @return array
+     */
+    protected function headers($headers)
+    {
+        $headerNames = collect($headers)->keys()->map(fn($headerName) => strtolower((string) $headerName))->toArray();
+
+        $headerValues = collect($headers)
+            ->map(fn($header) => implode(', ', $header))
+            ->all();
+
+        $headers = array_combine($headerNames, $headerValues);
+
+        return $headers;
+    }
+
+    /**
+     * Format the given payload.
+     *
+     * @param array $payload
+     *
+     * @return array
+     */
+    protected function payload($payload)
+    {
+        return $this->hideParameters($payload,
+            Monitoring::$hiddenRequestParameters
+        );
+    }
+
+    /**
+     * Hide the given parameters.
+     *
+     * @param array $data
+     * @param array $hidden
+     *
+     * @return mixed
+     */
+    protected function hideParameters($data, $hidden): mixed
+    {
+        foreach ($hidden as $parameter) {
+            if (Arr::get($data, $parameter)) {
+                Arr::set($data, $parameter, '********');
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * Extract the input from the given request.
+     *
+     * @param Request $request
+     *
+     * @return array
+     */
+    protected function input(Request $request): array
+    {
+        if (!$request->isMultipart()) {
+            return $request->data();
+        }
+
+        return collect($request->data())->mapWithKeys(function ($data) {
+            if ($data['contents'] instanceof File) {
+                $value = [
+                    // getClientOriginalName() só existe no UploadedFile: num File comum era fatal
+                    'name' => $data['filename'] ?? ($data['contents'] instanceof UploadedFile ? $data['contents']->getClientOriginalName() : $data['contents']->getFilename()),
+                    'size' => ($data['contents']->getSize() / 1000) . 'KB',
+                    'headers' => $data['headers'] ?? [],
+                ];
+            } elseif (is_resource($data['contents'])) {
+                $filesize = @filesize(stream_get_meta_data($data['contents'])['uri'] ?? '');
+
+                $value = [
+                    'name' => $data['filename'] ?? null,
+                    'size' => $filesize ? ($filesize / 1000) . 'KB' : null,
+                    'headers' => $data['headers'] ?? [],
+                ];
+            } elseif (json_encode($data['contents']) === false) {
+                $value = [
+                    'name' => $data['filename'] ?? null,
+                    'size' => (strlen($data['contents']) / 1000) . 'KB',
+                    'headers' => $data['headers'] ?? [],
+                ];
+            } else {
+                $value = $data['contents'];
+            }
+
+            return [$data['name'] => $value];
+        })->toArray();
+    }
+
+    /**
+     * Get the request duration in milliseconds.
+     *
+     * @param Response $response
+     *
+     * @return int|null
+     */
+    protected function duration(Response $response): ?int
+    {
+        if ($response->transferStats && $response->transferStats->getTransferTime()) {
+            return (int) floor($response->transferStats->getTransferTime() * 1000);
+        }
+
+        return 0;
+    }
+}
