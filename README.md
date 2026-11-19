@@ -97,6 +97,7 @@ return [
 | `MONITORING_RETENTION_DISK` | `local` | Disco do Storage para os backups da retenção |
 | `MONITORING_RETENTION_AUTO_SCHEDULE` | `true` | Agenda a limpeza automática |
 | `MONITORING_RETENTION_DAYS` | `30` | Retenção padrão (fallback por tipo) |
+| `MONITORING_COUNT_LIMIT` | `10000` | Teto do total da listagem com filtro (`0` = count exato sempre) — ver [Total da listagem](#total-da-listagem) |
 
 ---
 
@@ -2359,6 +2360,45 @@ GET /monitoring/search?q=PaymentException
 # Busca por tipo específico
 GET /monitoring/search?q=TimeoutException&type=exception
 ```
+
+### Total da listagem
+
+`GET /monitoring` responde no formato da tabela do painel:
+
+```json
+{
+    "data": [ ... ],
+    "recordsTotal": 22215631,
+    "recordsFiltered": 22215631,
+    "totalIsExact": false,
+    "totalPages": 888626,
+    "perPage": 25,
+    "current_page": 1
+}
+```
+
+Um `count(*)` exato obriga o banco a ler a tabela inteira — numa tabela de
+22 milhões de linhas, 50 segundos para uma página que sai em 10 ms. Por isso o
+total é calculado assim:
+
+| Situação | Total | `totalIsExact` |
+|---|---|---|
+| Sem filtro, tabela acima do teto | Estimativa das estatísticas do banco (PostgreSQL `pg_class.reltuples`, somando as partições; MySQL `information_schema`) — ~1 ms | `false` |
+| Com filtro, mais linhas que o teto | O próprio teto (conta no máximo `count_limit + 1` linhas) | `false` |
+| Abaixo do teto / SQLite / sem estatística | `count(*)` exato | `true` |
+
+Com `totalIsExact: false`, mostre o total como aproximado (`~22 mi`) ou como
+mínimo (`10.000+`). O teto fica em `config/monitoring.php`:
+
+```php
+'pagination' => [
+    'count_limit' => (int) env('MONITORING_COUNT_LIMIT', 10000), // 0 = count exato sempre
+],
+```
+
+A estimativa do PostgreSQL é atualizada pelo autovacuum/`ANALYZE` — pode
+diferir alguns por cento do real. Páginas muito distantes (`page` alto) seguem
+caras por causa do `OFFSET`: prefira filtrar por período (`from`/`to`).
 
 ### Comparação de Períodos
 

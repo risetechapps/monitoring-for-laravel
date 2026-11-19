@@ -128,6 +128,14 @@ return [
         'rate_limit_search' => env('MONITORING_RATE_LIMIT_SEARCH', '30,1'),
     ],
 
+    // Total da listagem (GET /monitoring). count(*) exato numa tabela de
+    // dezenas de milhões de linhas leva dezenas de segundos. Sem filtro, o
+    // total vem das estatísticas do banco; com filtro, conta até este teto e
+    // responde `totalIsExact: false` além dele. 0 = count exato sempre.
+    'pagination' => [
+        'count_limit' => (int) env('MONITORING_COUNT_LIMIT', 10000),
+    ],
+
     'kept_headers' => ['content-type', 'accept', 'user-agent', 'host', 'origin'],
 
     // Padrões dos watchers de alto volume quando `watchers` (abaixo) não tem a

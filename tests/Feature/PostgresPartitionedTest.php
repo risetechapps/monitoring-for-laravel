@@ -197,6 +197,28 @@ class PostgresPartitionedTest extends TestCase
         $this->assertSame(1, DB::connection('monitoring_pg')->table('monitoring')->where('uuid', $row['uuid'])->count());
     }
 
+    public function test_row_estimate_sums_the_partitions(): void
+    {
+        $connection = DB::connection('monitoring_pg');
+
+        foreach ([0, 1, 3] as $daysAgo) {
+            $connection->table('monitoring')->insert([
+                'id' => (string) Str::orderedUuid(),
+                'uuid' => (string) Str::uuid(),
+                'batch_id' => (string) Str::uuid(),
+                'type' => 'log',
+                'content' => '{}',
+                'tags' => '{}',
+                'created_at' => now()->subDays($daysAgo)->toDateTimeString(),
+            ]);
+        }
+
+        $connection->statement('ANALYZE monitoring');
+
+        // A tabela-mãe particionada não tem linhas próprias: a soma vem das partições.
+        $this->assertSame(3, (new \RiseTechApps\Monitoring\Services\MonitoringQueryService('monitoring_pg'))->estimatedRows());
+    }
+
     public function test_new_entries_land_in_todays_partition(): void
     {
         logglyInfo()->log('depois da conversão');

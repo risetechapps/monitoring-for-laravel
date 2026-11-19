@@ -27,6 +27,31 @@ class PostgresTagQueryTest extends TestCase
         $this->assertNotContains('monitoring_tags_trgm_idx', $indexes);
     }
 
+    public function test_unfiltered_total_comes_from_table_statistics(): void
+    {
+        foreach (range(1, 6) as $i) {
+            $this->row(['n' => (string) $i]);
+        }
+
+        $connection = DB::connection('monitoring_pg');
+        $connection->statement('ANALYZE monitoring');
+
+        config(['monitoring.pagination.count_limit' => 2]);
+        $service = new MonitoringQueryService('monitoring_pg');
+
+        $this->assertSame(6, $service->estimatedRows());
+
+        // Sem filtro e acima do teto: estimativa, sem count(*).
+        $connection->enableQueryLog();
+        $page = $service->paginate([], 50, 1);
+        $sql = collect($connection->getQueryLog())->pluck('query')->implode("\n");
+        $connection->disableQueryLog();
+
+        $this->assertSame(6, $page->total());
+        $this->assertFalse($service->lastTotalExact());
+        $this->assertStringNotContainsString('count(', strtolower($sql));
+    }
+
     public function test_tag_filter_uses_the_gin_index(): void
     {
         $this->row(['user_id' => 'abc-123']);

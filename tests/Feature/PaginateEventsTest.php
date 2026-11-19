@@ -52,6 +52,33 @@ class PaginateEventsTest extends TestCase
         $this->assertSame('linha 4', $page['data'][0]['content']['message']);
     }
 
+    public function test_filtered_total_stops_at_the_count_limit(): void
+    {
+        config(['monitoring.pagination.count_limit' => 3]);
+
+        foreach (range(1, 5) as $i) {
+            $this->row('log', ['message' => "linha {$i}"]);
+        }
+        $this->row('request');
+
+        // Com filtro: conta até o teto e avisa que não é exato.
+        $page = $this->repository()->paginateEvents(['type' => 'log', 'per_page' => 2]);
+        $this->assertSame(3, $page['recordsTotal']);
+        $this->assertFalse($page['totalIsExact']);
+        $this->assertCount(2, $page['data']);
+
+        // Abaixo do teto: exato.
+        $page = $this->repository()->paginateEvents(['type' => 'request']);
+        $this->assertSame(1, $page['recordsTotal']);
+        $this->assertTrue($page['totalIsExact']);
+
+        // 0 desliga o teto.
+        config(['monitoring.pagination.count_limit' => 0]);
+        $page = $this->repository()->paginateEvents(['type' => 'log']);
+        $this->assertSame(5, $page['recordsTotal']);
+        $this->assertTrue($page['totalIsExact']);
+    }
+
     public function test_combines_type_unresolved_and_search(): void
     {
         $this->row('exception', ['message' => 'Falha no pagamento']);

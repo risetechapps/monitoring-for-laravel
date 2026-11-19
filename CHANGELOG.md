@@ -6,6 +6,23 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [1.0.1] - 2026-11-18
+
+### Corrigido
+- Listagem (`GET /monitoring`) sem filtro levava ~53s numa tabela de 22 mi de
+  linhas: o `paginate()` fazia `count(*)` exato da tabela inteira. Agora o total
+  sem filtro vem das estatísticas do banco (`pg_class`, somando as partições;
+  `information_schema` no MySQL) e, com filtro, é contado até
+  `monitoring.pagination.count_limit` (10000, `MONITORING_COUNT_LIMIT`; 0 =
+  exato sempre). A resposta traz `totalIsExact` — `false` quando o total é
+  estimativa ou o teto. Tabela pequena (até o teto) continua com total exato.
+
+### Atualizando
+- Sem migration nem mudança obrigatória de config: sem a chave `pagination` no
+  `config/monitoring.php` publicado, vale o teto padrão (10000).
+- Painel: com `totalIsExact: false`, mostre o total como aproximado (`~22 mi`)
+  ou mínimo (`10.000+`). Os demais campos da resposta não mudaram.
+
 ## [1.0.0] - 2026-10-21
 
 Primeira versão oficial. As versões publicadas antes (até 5.0.1) eram de teste

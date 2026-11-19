@@ -302,6 +302,9 @@ class MonitoringRepository implements MonitoringRepositoryInterface
             'data' => $this->formatEvents($page->items())->all(),
             'recordsTotal' => $page->total(),
             'recordsFiltered' => $page->total(),
+            // false: recordsTotal é estimativa (tabela inteira) ou o teto
+            // `pagination.count_limit` (com filtro) — mostrar "~N" / "N+".
+            'totalIsExact' => $this->queryService->lastTotalExact(),
             'totalPages' => $page->lastPage(),
             'perPage' => $page->perPage(),
             'current_page' => $page->currentPage(),

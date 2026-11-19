@@ -548,8 +548,98 @@ class MonitoringQueryService
 
         $sort = in_array($filters['sort'] ?? null, ['created_at', 'type'], true) ? $filters['sort'] : 'created_at';
         $order = strtolower((string) ($filters['order'] ?? 'desc')) === 'asc' ? 'ASC' : 'DESC';
+        $page = max(1, $page);
 
-        return $query->orderBy($sort, $order)->paginate($perPage, ['*'], 'page', max(1, $page));
+        // Sem `wheres` = tabela inteira. O paginate() do Laravel fazia um
+        // count(*) exato: 52s numa tabela de 22 mi de linhas, para uma página
+        // que sai em 10ms. Agora o total é estimado (tabela inteira) ou contado
+        // até um teto (com filtro) — ver countFor().
+        [$total, $exact] = $this->countFor($query, empty($query->wheres));
+
+        $items = (clone $query)->orderBy($sort, $order)->forPage($page, $perPage)->get();
+
+        $paginator = new \Illuminate\Pagination\LengthAwarePaginator($items, $total, $perPage, $page);
+        $this->lastTotalExact = $exact;
+
+        return $paginator;
+    }
+
+    /** O total do último paginate() é exato? false = estimado ou no teto. */
+    private bool $lastTotalExact = true;
+
+    public function lastTotalExact(): bool
+    {
+        return $this->lastTotalExact;
+    }
+
+    /**
+     * Total para a paginação: [total, exato?].
+     *
+     * - Tabela inteira: estimativa das estatísticas do banco (pg_class /
+     *   information_schema), instantânea. Só vale acima do teto — abaixo dele
+     *   (tabela pequena, estatística ainda não coletada) o count exato é barato.
+     * - Com filtro: conta no máximo `pagination.count_limit` + 1 linhas
+     *   (subquery com LIMIT). Passou do teto → devolve o teto, não exato.
+     *
+     * @return array{0: int, 1: bool}
+     */
+    protected function countFor(\Illuminate\Database\Query\Builder $query, bool $wholeTable): array
+    {
+        $limit = (int) config('monitoring.pagination.count_limit', 10000);
+
+        if ($limit <= 0) {
+            return [(clone $query)->count(), true];
+        }
+
+        if ($wholeTable) {
+            $estimate = $this->estimatedRows();
+
+            if ($estimate !== null && $estimate > $limit) {
+                return [$estimate, false];
+            }
+        }
+
+        $capped = (int) $this->connection()
+            ->query()
+            ->fromSub((clone $query)->select('id')->limit($limit + 1), 'capped')
+            ->count();
+
+        return $capped > $limit ? [$limit, false] : [$capped, true];
+    }
+
+    /**
+     * Linhas da tabela pelas estatísticas do banco (null = sem estatística).
+     * PostgreSQL: soma as partições (tabela particionada por monitoring:partition).
+     */
+    public function estimatedRows(): ?int
+    {
+        try {
+            $connection = $this->connection();
+            $table = $connection->getTablePrefix() . $this->table;
+
+            $value = match ($this->driver()) {
+                // Particionada (relkind 'p'): soma as partições. A própria mãe
+                // também recebe o total no ANALYZE (PG 14+) — somar as duas
+                // contaria em dobro.
+                'pgsql' => $connection->selectOne(
+                    "SELECT (CASE WHEN p.relkind = 'p'
+                                  THEN (SELECT SUM(GREATEST(c.reltuples, 0)) FROM pg_inherits i
+                                        JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = p.oid)
+                                  ELSE GREATEST(p.reltuples, 0) END)::bigint AS n
+                     FROM pg_class p WHERE p.oid = to_regclass(?)",
+                    [$table]
+                )?->n,
+                'mysql' => $connection->selectOne(
+                    'SELECT TABLE_ROWS AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+                    [$table]
+                )?->n,
+                default => null,
+            };
+
+            return $value === null ? null : (int) $value;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** Data Y-m-d do request; inválida vira null (filtro ignorado, sem 500). */
