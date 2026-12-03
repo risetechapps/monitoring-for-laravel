@@ -110,6 +110,85 @@ class AlertDeliveryTest extends TestCase
         }
     }
 
+    public function test_telegram_sends_to_forum_topic_when_configured(): void
+    {
+        config(['monitoring.alerts.telegram' => ['bot_token' => '1:A', 'chat_id' => '-100', 'thread_id' => '42']]);
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+
+        (new SendMonitoringAlertJob('msg', 'subject', 'telegram'))->handle();
+
+        Http::assertSent(fn ($request) => $request['message_thread_id'] === '42');
+    }
+
+    public function test_telegram_without_topic_does_not_send_thread_id(): void
+    {
+        config(['monitoring.alerts.telegram' => ['bot_token' => '1:A', 'chat_id' => '-100', 'thread_id' => null]]);
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+
+        (new SendMonitoringAlertJob('msg', 'subject', 'telegram'))->handle();
+
+        Http::assertSent(fn ($request) => !isset($request->data()['message_thread_id']));
+    }
+
+    public function test_webhook_is_a_channel_only_with_url(): void
+    {
+        $this->assertNotContains('webhook', SendMonitoringAlertJob::configuredChannels());
+
+        config(['monitoring.alerts.webhook.url' => 'https://hook.test/x']);
+        $this->assertContains('webhook', SendMonitoringAlertJob::configuredChannels());
+    }
+
+    public function test_webhook_posts_signed_json(): void
+    {
+        config(['app.name' => 'orchestrator', 'monitoring.alerts.webhook' => [
+            'url' => 'https://hook.test/x', 'format' => 'json', 'secret' => 's3cr3t', 'token' => 'tk',
+        ]]);
+        Http::fake(['hook.test/*' => Http::response('ok')]);
+
+        (new SendMonitoringAlertJob("*🚨 Exceção*\n\n*Mensagem:* boom", '🚨 Exceção', 'webhook'))->handle();
+
+        Http::assertSent(function ($request) {
+            $body = $request->body();
+            $json = json_decode($body, true);
+
+            return $request->url() === 'https://hook.test/x'
+                && $request->method() === 'POST'
+                && $request->hasHeader('Content-Type', 'application/json')
+                && $request->hasHeader('Authorization', 'Bearer tk')
+                && $request->hasHeader('X-Monitoring-Signature', 'sha256=' . hash_hmac('sha256', $body, 's3cr3t'))
+                && $json['subject'] === '🚨 Exceção'
+                && $json['text'] === "*🚨 Exceção*\n\n*Mensagem:* boom"
+                && $json['app'] === 'orchestrator'
+                && isset($json['environment'], $json['host'], $json['sent_at']);
+        });
+    }
+
+    public function test_webhook_text_format_for_ntfy(): void
+    {
+        config(['monitoring.alerts.webhook' => ['url' => 'https://ntfy.test/alertas', 'format' => 'text']]);
+        Http::fake(['ntfy.test/*' => Http::response('ok')]);
+
+        (new SendMonitoringAlertJob("*🚨 Exceção*\n\n*Mensagem:* boom", '🚨 Exceção', 'webhook'))->handle();
+
+        Http::assertSent(fn ($request) => $request->body() === "🚨 Exceção\n\nMensagem: boom"
+            && $request->hasHeader('Title', '=?UTF-8?B?' . base64_encode('🚨 Exceção') . '?=')
+            && !$request->hasHeader('Authorization')
+            && !$request->hasHeader('X-Monitoring-Signature'));
+    }
+
+    public function test_webhook_failure_is_thrown_without_the_url(): void
+    {
+        config(['monitoring.alerts.webhook' => ['url' => 'https://hook.test/x?key=SECRET']]);
+        Http::fake(['hook.test/*' => Http::response('down', 503)]);
+
+        try {
+            (new SendMonitoringAlertJob('msg', 'subject', 'webhook'))->handle();
+            $this->fail('deveria lançar');
+        } catch (\RuntimeException $e) {
+            $this->assertStringNotContainsString('SECRET', $e->getMessage());
+        }
+    }
+
     public function test_alert_time_uses_configured_timezone(): void
     {
         $this->travelTo(\Illuminate\Support\Carbon::parse('2026-01-01 12:00:00', 'UTC'));

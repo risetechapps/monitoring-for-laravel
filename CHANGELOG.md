@@ -6,6 +6,24 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [1.2.0] - 2026-12-03
+
+### Adicionado
+- `MONITORING_TELEGRAM_THREAD_ID`: tópico de um grupo em modo fórum
+  (`message_thread_id`). Ex.: um grupo só, um tópico por sistema.
+- Canal **webhook genérico** (`monitoring.alerts.webhook`): POST para qualquer URL
+  (n8n, ntfy, sistema próprio), também com um job por canal e retry.
+  - `MONITORING_WEBHOOK_URL`; `MONITORING_WEBHOOK_FORMAT=json` (padrão) envia
+    `{"subject","text","app","environment","host","sent_at"}`; `text` envia texto
+    puro com o header `Title` (ntfy direto no tópico).
+  - `MONITORING_WEBHOOK_SECRET`: assina o corpo em `X-Monitoring-Signature:
+    sha256=<HMAC-SHA256>`. `MONITORING_WEBHOOK_TOKEN`: `Authorization: Bearer`.
+  - A URL é removida das mensagens de erro (pode levar segredo na query).
+
+### Atualizando
+- Sem migration. Quem publicou `config/monitoring.php` precisa copiar
+  `alerts.telegram.thread_id` e `alerts.webhook` do config do pacote.
+
 ## [1.1.0] - 2026-12-03
 
 ### Adicionado

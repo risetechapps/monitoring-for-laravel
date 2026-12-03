@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * Envia as notificações de alerta (Slack/Discord/Telegram/Email) FORA da request.
+ * Envia as notificações de alerta (Slack/Discord/Telegram/Webhook/Email) FORA da request.
  *
  * Antes, o AlertService disparava os 2 POST de webhook + o e-mail de forma
  * SÍNCRONA dentro da request que gerou o alerta — atrasando o envio da resposta
@@ -30,7 +30,7 @@ class SendMonitoringAlertJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public const array CHANNELS = ['slack', 'discord', 'telegram', 'email'];
+    public const array CHANNELS = ['slack', 'discord', 'telegram', 'webhook', 'email'];
 
     /**
      * @param string|null $channel null = todos os canais configurados, sem retry
@@ -52,6 +52,7 @@ class SendMonitoringAlertJob implements ShouldQueue
             config('monitoring.alerts.slack_webhook') ? 'slack' : null,
             config('monitoring.alerts.discord_webhook') ? 'discord' : null,
             config('monitoring.alerts.telegram.bot_token') && config('monitoring.alerts.telegram.chat_id') ? 'telegram' : null,
+            config('monitoring.alerts.webhook.url') ? 'webhook' : null,
             ($email['enabled'] ?? false) && !empty(array_filter((array) ($email['to'] ?? []))) ? 'email' : null,
         ]));
     }
@@ -97,6 +98,7 @@ class SendMonitoringAlertJob implements ShouldQueue
             'slack'   => $this->sendSlack(),
             'discord' => $this->sendDiscord(),
             'telegram' => $this->sendTelegram(),
+            'webhook' => $this->sendWebhook(),
             'email'   => $this->sendEmail(),
             default   => throw new \InvalidArgumentException("Canal de alerta desconhecido: {$channel}"),
         };
@@ -146,18 +148,78 @@ class SendMonitoringAlertJob implements ShouldQueue
         $text = mb_substr($this->message, 0, 3500);
         $html = (string) preg_replace('/\*([^*\n]+)\*/u', '<b>$1</b>', htmlspecialchars($text, ENT_NOQUOTES, 'UTF-8'));
 
+        $params = [
+            'chat_id'                  => $chat,
+            'text'                     => $html,
+            'parse_mode'               => 'HTML',
+            'disable_web_page_preview' => 'true',
+        ];
+
+        $thread = (string) config('monitoring.alerts.telegram.thread_id');
+        if ($thread !== '') {
+            $params['message_thread_id'] = $thread;
+        }
+
         try {
-            Http::timeout(10)->asForm()->post("https://api.telegram.org/bot{$token}/sendMessage", [
-                'chat_id'                  => $chat,
-                'text'                     => $html,
-                'parse_mode'               => 'HTML',
-                'disable_web_page_preview' => 'true',
-            ])->throw();
+            Http::timeout(10)->asForm()->post("https://api.telegram.org/bot{$token}/sendMessage", $params)->throw();
         } catch (\Throwable $e) {
             // A URL leva o token; erros de conexão do Guzzle repetem a URL na
             // mensagem, que iria para o log. Relança sem o token.
             throw new \RuntimeException(str_replace($token, '***', $e->getMessage()), (int) $e->getCode());
         }
+    }
+
+    private function sendWebhook(): void
+    {
+        $config = (array) config('monitoring.alerts.webhook', []);
+        $url = (string) ($config['url'] ?? '');
+
+        if ($url === '') {
+            return;
+        }
+
+        if (($config['format'] ?? 'json') === 'text') {
+            // Texto puro: o *negrito* do markdown vira texto limpo. O ntfy usa
+            // o header Title como título da notificação.
+            $body = (string) preg_replace('/\*([^*\n]+)\*/u', '$1', $this->message);
+            $headers = ['Content-Type' => 'text/plain; charset=utf-8', 'Title' => self::headerValue($this->subject)];
+        } else {
+            $body = (string) json_encode([
+                'subject'     => $this->subject,
+                'text'        => $this->message,
+                'app'         => config('app.name'),
+                'environment' => config('app.env'),
+                'host'        => gethostname() ?: null,
+                'sent_at'     => now()->toIso8601String(),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            $headers = ['Content-Type' => 'application/json'];
+        }
+
+        $headers['User-Agent'] = 'monitoring-for-laravel';
+
+        if (!empty($config['secret'])) {
+            $headers['X-Monitoring-Signature'] = 'sha256=' . hash_hmac('sha256', $body, (string) $config['secret']);
+        }
+
+        $request = Http::timeout(10)->withHeaders($headers);
+
+        if (!empty($config['token'])) {
+            $request = $request->withToken((string) $config['token']);
+        }
+
+        try {
+            $request->withBody($body, $headers['Content-Type'])->post($url)->throw();
+        } catch (\Throwable $e) {
+            // A URL pode levar um segredo (ex.: webhook do n8n/Google Chat com
+            // ?key=); não vai para o log.
+            throw new \RuntimeException(str_replace($url, '<webhook>', $e->getMessage()), (int) $e->getCode());
+        }
+    }
+
+    /** Header só aceita ASCII: o resto (emoji, acento) vai em RFC 2047, que o ntfy decodifica. */
+    private static function headerValue(string $value): string
+    {
+        return preg_match('/[^\x20-\x7E]/', $value) ? '=?UTF-8?B?' . base64_encode($value) . '?=' : $value;
     }
 
     private function sendEmail(): void

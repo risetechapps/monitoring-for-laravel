@@ -1709,9 +1709,9 @@ gravados pelo `EventWatcher` — seria log do log.
 
 ## Sistema de Alertas
 
-Configure notificações automáticas para eventos críticos via Slack, Discord, Telegram ou Email.
+Configure notificações automáticas para eventos críticos via Slack, Discord, Telegram, webhook genérico ou Email.
 
-> **Envio assíncrono:** as notificações padrão (Slack/Discord/Telegram/Email) são
+> **Envio assíncrono:** as notificações padrão (Slack/Discord/Telegram/Webhook/Email) são
 > **enfileiradas** (`SendMonitoringAlertJob`, um job por canal, com retry), fora do
 > caminho da request. **Requer um worker de fila ativo**; com `QUEUE_CONNECTION=sync`
 > o envio roda inline.
@@ -1731,6 +1731,15 @@ Configure notificações automáticas para eventos críticos via Slack, Discord,
     'telegram' => [
         'bot_token' => env('MONITORING_TELEGRAM_BOT_TOKEN'),
         'chat_id'   => env('MONITORING_TELEGRAM_CHAT_ID'),
+        'thread_id' => env('MONITORING_TELEGRAM_THREAD_ID'), // tópico (grupo fórum)
+    ],
+
+    // Webhook genérico (n8n, ntfy, sistema próprio)
+    'webhook' => [
+        'url'    => env('MONITORING_WEBHOOK_URL'),
+        'format' => env('MONITORING_WEBHOOK_FORMAT', 'json'), // json | text
+        'secret' => env('MONITORING_WEBHOOK_SECRET'),         // assina com HMAC
+        'token'  => env('MONITORING_WEBHOOK_TOKEN'),          // Authorization: Bearer
     ],
 
     // Fuso do "Horário" nas mensagens (vazio = app.timezone)
@@ -1773,11 +1782,49 @@ MONITORING_SLACK_WEBHOOK=https://hooks.slack.com/services/...
 MONITORING_DISCORD_WEBHOOK=https://discord.com/api/webhooks/...
 MONITORING_TELEGRAM_BOT_TOKEN=123456:ABC...
 MONITORING_TELEGRAM_CHAT_ID=-1001234567890
+MONITORING_TELEGRAM_THREAD_ID=
+MONITORING_WEBHOOK_URL=https://n8n.empresa.com/webhook/monitoring
+MONITORING_WEBHOOK_SECRET=
 MONITORING_ALERTS_TIMEZONE=America/Sao_Paulo
 MONITORING_ALERTS_EMAIL_TO=devops@empresa.com,admin@empresa.com
 MONITORING_ALERT_EXCEPTION_COOLDOWN=60
 MONITORING_ALERT_ENTRIES_PER_HOUR=50000
 ```
+
+### Telegram: tópicos e webhook genérico
+
+**Telegram em tópicos.** Num grupo em modo fórum, cada sistema pode cair no seu
+tópico: o mesmo `MONITORING_TELEGRAM_CHAT_ID` (do grupo, `-100…`) em todos e um
+`MONITORING_TELEGRAM_THREAD_ID` por sistema. O id do tópico é o número no fim do
+link de uma mensagem dele (`https://t.me/c/<grupo>/<tópico>/<mensagem>`).
+O bot precisa estar no grupo com permissão para enviar mensagens.
+
+**Webhook genérico.** Com `MONITORING_WEBHOOK_URL` cada alerta vira um POST:
+
+```json
+{
+  "subject": "🚨 Exceção",
+  "text": "*🚨 Exceção*\n\n*Classe:* RuntimeException\n...",
+  "app": "orchestrator-server",
+  "environment": "production",
+  "host": "e4738a66229a",
+  "sent_at": "2026-12-03T10:10:00+00:00"
+}
+```
+
+`text` usa o markdown simples dos outros canais (`*negrito*`).
+
+- **n8n / sistema próprio:** formato `json`. Com `MONITORING_WEBHOOK_SECRET`, valide
+  o header `X-Monitoring-Signature`:
+  ```php
+  hash_equals('sha256=' . hash_hmac('sha256', $request->getContent(), $secret),
+      $request->header('X-Monitoring-Signature'));
+  ```
+- **ntfy** (notificação no celular): `MONITORING_WEBHOOK_URL=https://ntfy.sh/<tópico>`
+  e `MONITORING_WEBHOOK_FORMAT=text`. O assunto vira o título; num servidor ntfy
+  com login, use `MONITORING_WEBHOOK_TOKEN`. No ntfy.sh público o nome do tópico
+  é a única proteção: use um nome longo e aleatório.
+- **Google Chat / Teams:** pedem um JSON próprio; passe pelo n8n.
 
 ### Alertas Disparados
 

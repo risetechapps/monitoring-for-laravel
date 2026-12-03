@@ -498,6 +498,20 @@ return [
         'telegram' => [
             'bot_token' => env('MONITORING_TELEGRAM_BOT_TOKEN'),
             'chat_id'   => env('MONITORING_TELEGRAM_CHAT_ID'),
+            // Grupo em modo fórum: id do tópico (vazio = tópico geral)
+            'thread_id' => env('MONITORING_TELEGRAM_THREAD_ID'),
+        ],
+
+        // Webhook genérico: POST para qualquer URL (n8n, ntfy, sistema próprio).
+        //   format json (padrão): {"subject","text","app","environment","host","sent_at"}
+        //   format text: corpo em texto puro + header Title (ntfy direto no tópico)
+        // Com secret, envia X-Monitoring-Signature: sha256=<HMAC-SHA256 do corpo>.
+        'webhook' => [
+            'url'    => env('MONITORING_WEBHOOK_URL'),
+            'format' => env('MONITORING_WEBHOOK_FORMAT', 'json'),
+            'secret' => env('MONITORING_WEBHOOK_SECRET'),
+            // Authorization: Bearer <token> (ex.: token de acesso do ntfy)
+            'token'  => env('MONITORING_WEBHOOK_TOKEN'),
         ],
 
         // Fuso do "Horário" nas mensagens (ex.: America/Sao_Paulo). Vazio = o
