@@ -6,6 +6,13 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [1.2.1] - 2026-12-03
+
+### Corrigido
+- Telegram e webhook `text`: o `*negrito*` passa a valer só no início da linha
+  (título e rótulos). Antes, um `*x*` dentro do valor — SQL, mensagem de
+  exceção — virava negrito e os asteriscos sumiam.
+
 ## [1.2.0] - 2026-12-03
 
 ### Adicionado

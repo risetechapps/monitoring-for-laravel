@@ -32,6 +32,9 @@ class SendMonitoringAlertJob implements ShouldQueue
 
     public const array CHANNELS = ['slack', 'discord', 'telegram', 'webhook', 'email'];
 
+    /** *negrito* do AlertMessage: só no início da linha (título e rótulos). */
+    private const string BOLD = '/^\*([^*\n]+)\*/mu';
+
     /**
      * @param string|null $channel null = todos os canais configurados, sem retry
      *                             (formato antigo; jobs enfileirados antes do
@@ -146,7 +149,9 @@ class SendMonitoringAlertJob implements ShouldQueue
         // o parse_mode Markdown recusa a mensagem inteira se uma exceção tiver
         // um _ ou * solto, e HTML só exige escapar <, > e &.
         $text = mb_substr($this->message, 0, 3500);
-        $html = (string) preg_replace('/\*([^*\n]+)\*/u', '<b>$1</b>', htmlspecialchars($text, ENT_NOQUOTES, 'UTF-8'));
+        // Negrito só no começo da linha (título e "*Rótulo:*"): um * dentro do
+        // valor (SQL, mensagem de exceção) fica como está.
+        $html = (string) preg_replace(self::BOLD, '<b>$1</b>', htmlspecialchars($text, ENT_NOQUOTES, 'UTF-8'));
 
         $params = [
             'chat_id'                  => $chat,
@@ -181,7 +186,7 @@ class SendMonitoringAlertJob implements ShouldQueue
         if (($config['format'] ?? 'json') === 'text') {
             // Texto puro: o *negrito* do markdown vira texto limpo. O ntfy usa
             // o header Title como título da notificação.
-            $body = (string) preg_replace('/\*([^*\n]+)\*/u', '$1', $this->message);
+            $body = (string) preg_replace(self::BOLD, '$1', $this->message);
             $headers = ['Content-Type' => 'text/plain; charset=utf-8', 'Title' => self::headerValue($this->subject)];
         } else {
             $body = (string) json_encode([

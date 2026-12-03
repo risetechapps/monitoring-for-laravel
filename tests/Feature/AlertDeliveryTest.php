@@ -96,6 +96,16 @@ class AlertDeliveryTest extends TestCase
             && $request['text'] === "<b>🚨 Exceção</b>\n\n<b>Mensagem:</b> a &lt; b &amp; some_var");
     }
 
+    public function test_telegram_keeps_asterisks_inside_values(): void
+    {
+        config(['monitoring.alerts.telegram' => ['bot_token' => '1:A', 'chat_id' => '-100']]);
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+
+        (new SendMonitoringAlertJob("*🚨 Exceção*\n\n*SQL:* SELECT * FROM t WHERE a *b* 2\n", 'subject', 'telegram'))->handle();
+
+        Http::assertSent(fn ($request) => $request['text'] === "<b>🚨 Exceção</b>\n\n<b>SQL:</b> SELECT * FROM t WHERE a *b* 2\n");
+    }
+
     public function test_telegram_failure_is_thrown_without_the_token(): void
     {
         config(['monitoring.alerts.telegram' => ['bot_token' => '123:SECRET', 'chat_id' => '-100']]);
@@ -168,9 +178,9 @@ class AlertDeliveryTest extends TestCase
         config(['monitoring.alerts.webhook' => ['url' => 'https://ntfy.test/alertas', 'format' => 'text']]);
         Http::fake(['ntfy.test/*' => Http::response('ok')]);
 
-        (new SendMonitoringAlertJob("*🚨 Exceção*\n\n*Mensagem:* boom", '🚨 Exceção', 'webhook'))->handle();
+        (new SendMonitoringAlertJob("*🚨 Exceção*\n\n*Mensagem:* a *b* c", '🚨 Exceção', 'webhook'))->handle();
 
-        Http::assertSent(fn ($request) => $request->body() === "🚨 Exceção\n\nMensagem: boom"
+        Http::assertSent(fn ($request) => $request->body() === "🚨 Exceção\n\nMensagem: a *b* c"
             && $request->hasHeader('Title', '=?UTF-8?B?' . base64_encode('🚨 Exceção') . '?=')
             && !$request->hasHeader('Authorization')
             && !$request->hasHeader('X-Monitoring-Signature'));
