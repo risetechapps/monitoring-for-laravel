@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 
 /**
- * Envia as notificações de alerta (Slack/Discord/Email) FORA da request.
+ * Envia as notificações de alerta (Slack/Discord/Telegram/Email) FORA da request.
  *
  * Antes, o AlertService disparava os 2 POST de webhook + o e-mail de forma
  * SÍNCRONA dentro da request que gerou o alerta — atrasando o envio da resposta
@@ -30,7 +30,7 @@ class SendMonitoringAlertJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public const array CHANNELS = ['slack', 'discord', 'email'];
+    public const array CHANNELS = ['slack', 'discord', 'telegram', 'email'];
 
     /**
      * @param string|null $channel null = todos os canais configurados, sem retry
@@ -51,6 +51,7 @@ class SendMonitoringAlertJob implements ShouldQueue
         return array_values(array_filter([
             config('monitoring.alerts.slack_webhook') ? 'slack' : null,
             config('monitoring.alerts.discord_webhook') ? 'discord' : null,
+            config('monitoring.alerts.telegram.bot_token') && config('monitoring.alerts.telegram.chat_id') ? 'telegram' : null,
             ($email['enabled'] ?? false) && !empty(array_filter((array) ($email['to'] ?? []))) ? 'email' : null,
         ]));
     }
@@ -95,6 +96,7 @@ class SendMonitoringAlertJob implements ShouldQueue
         match ($channel) {
             'slack'   => $this->sendSlack(),
             'discord' => $this->sendDiscord(),
+            'telegram' => $this->sendTelegram(),
             'email'   => $this->sendEmail(),
             default   => throw new \InvalidArgumentException("Canal de alerta desconhecido: {$channel}"),
         };
@@ -127,6 +129,35 @@ class SendMonitoringAlertJob implements ShouldQueue
             'content'  => $this->message,
             'username' => 'Monitoring Alerts',
         ])->throw();
+    }
+
+    private function sendTelegram(): void
+    {
+        $token = (string) config('monitoring.alerts.telegram.bot_token');
+        $chat  = (string) config('monitoring.alerts.telegram.chat_id');
+
+        if ($token === '' || $chat === '') {
+            return;
+        }
+
+        // O texto vem em markdown simples (*negrito*). No Telegram vai como HTML:
+        // o parse_mode Markdown recusa a mensagem inteira se uma exceção tiver
+        // um _ ou * solto, e HTML só exige escapar <, > e &.
+        $text = mb_substr($this->message, 0, 3500);
+        $html = (string) preg_replace('/\*([^*\n]+)\*/u', '<b>$1</b>', htmlspecialchars($text, ENT_NOQUOTES, 'UTF-8'));
+
+        try {
+            Http::timeout(10)->asForm()->post("https://api.telegram.org/bot{$token}/sendMessage", [
+                'chat_id'                  => $chat,
+                'text'                     => $html,
+                'parse_mode'               => 'HTML',
+                'disable_web_page_preview' => 'true',
+            ])->throw();
+        } catch (\Throwable $e) {
+            // A URL leva o token; erros de conexão do Guzzle repetem a URL na
+            // mensagem, que iria para o log. Relança sem o token.
+            throw new \RuntimeException(str_replace($token, '***', $e->getMessage()), (int) $e->getCode());
+        }
     }
 
     private function sendEmail(): void

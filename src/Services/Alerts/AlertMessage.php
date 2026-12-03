@@ -69,7 +69,7 @@ final class AlertMessage
         $lines = array_filter($lines, fn ($value) => $value !== '');
         $lines += [
             'App' => sprintf('%s (%s) @ %s', config('app.name', 'app'), config('app.env', '?'), gethostname() ?: '?'),
-            'Horário' => now()->format('Y-m-d H:i:s'),
+            'Horário' => self::now(),
         ];
 
         $text = "*{$subject}*\n\n";
@@ -78,6 +78,23 @@ final class AlertMessage
         }
 
         return ['subject' => $subject, 'text' => $text];
+    }
+
+    /** Agora no fuso de monitoring.alerts.timezone (inválido/vazio = o da app). */
+    private static function now(): string
+    {
+        $now = now();
+        $tz = (string) config('monitoring.alerts.timezone', '');
+
+        if ($tz !== '') {
+            try {
+                $now = $now->setTimezone($tz);
+            } catch (\Throwable) {
+                // fuso inválido: um alerta nunca pode falhar por causa disso
+            }
+        }
+
+        return $now->format('Y-m-d H:i:s T');
     }
 
     private static function rate(array $c): string

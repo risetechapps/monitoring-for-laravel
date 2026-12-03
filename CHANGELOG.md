@@ -6,6 +6,32 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [1.1.0] - 2026-12-03
+
+### Adicionado
+- Canal **Telegram** nos alertas padrão, ao lado de Slack, Discord e e-mail:
+  `MONITORING_TELEGRAM_BOT_TOKEN` e `MONITORING_TELEGRAM_CHAT_ID`
+  (`monitoring.alerts.telegram`). Vai como um job por canal, com o mesmo retry
+  dos outros. A mensagem é enviada em HTML (o Markdown do Telegram recusa
+  mensagens com `_` ou `*` soltos, comuns em exceções) e o token é removido das
+  mensagens de erro antes de ir para o log.
+- `MONITORING_ALERTS_TIMEZONE` (`monitoring.alerts.timezone`): fuso do campo
+  "Horário" das mensagens (ex.: `America/Sao_Paulo`). Vazio = o da aplicação,
+  como antes. O horário passa a mostrar o fuso (`2026-12-03 07:10:00 -03`).
+
+### Corrigido
+- Larastan: `MonitoringQueryService::connection()` declarava `ConnectionInterface`,
+  que não tem `query()` nem `getTablePrefix()` (usados pela contagem estimada da
+  1.0.1). Agora declara `Connection`, que é o que `DB::connection()` devolve.
+
+### CI
+- `actions/checkout@v5` (a v4 roda em Node 20, descontinuado nos runners).
+
+### Atualizando
+- Sem migration. Quem publicou `config/monitoring.php` precisa copiar as chaves
+  `alerts.telegram` e `alerts.timezone` do config do pacote. Para ligar: `MONITORING_ALERTS_ENABLED=true`
+  + as duas variáveis do Telegram.
+
 ## [1.0.1] - 2026-11-18
 
 ### Corrigido

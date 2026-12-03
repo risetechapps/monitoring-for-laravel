@@ -1709,9 +1709,9 @@ gravados pelo `EventWatcher` — seria log do log.
 
 ## Sistema de Alertas
 
-Configure notificações automáticas para eventos críticos via Slack, Discord ou Email.
+Configure notificações automáticas para eventos críticos via Slack, Discord, Telegram ou Email.
 
-> **Envio assíncrono:** as notificações padrão (Slack/Discord/Email) são
+> **Envio assíncrono:** as notificações padrão (Slack/Discord/Telegram/Email) são
 > **enfileiradas** (`SendMonitoringAlertJob`, um job por canal, com retry), fora do
 > caminho da request. **Requer um worker de fila ativo**; com `QUEUE_CONNECTION=sync`
 > o envio roda inline.
@@ -1726,6 +1726,15 @@ Configure notificações automáticas para eventos críticos via Slack, Discord 
     // Webhooks
     'slack_webhook' => env('MONITORING_SLACK_WEBHOOK'),
     'discord_webhook' => env('MONITORING_DISCORD_WEBHOOK'),
+
+    // Telegram
+    'telegram' => [
+        'bot_token' => env('MONITORING_TELEGRAM_BOT_TOKEN'),
+        'chat_id'   => env('MONITORING_TELEGRAM_CHAT_ID'),
+    ],
+
+    // Fuso do "Horário" nas mensagens (vazio = app.timezone)
+    'timezone' => env('MONITORING_ALERTS_TIMEZONE'),
 
     // Email
     'email' => [
@@ -1762,6 +1771,9 @@ Configure notificações automáticas para eventos críticos via Slack, Discord 
 MONITORING_ALERTS_ENABLED=true
 MONITORING_SLACK_WEBHOOK=https://hooks.slack.com/services/...
 MONITORING_DISCORD_WEBHOOK=https://discord.com/api/webhooks/...
+MONITORING_TELEGRAM_BOT_TOKEN=123456:ABC...
+MONITORING_TELEGRAM_CHAT_ID=-1001234567890
+MONITORING_ALERTS_TIMEZONE=America/Sao_Paulo
 MONITORING_ALERTS_EMAIL_TO=devops@empresa.com,admin@empresa.com
 MONITORING_ALERT_EXCEPTION_COOLDOWN=60
 MONITORING_ALERT_ENTRIES_PER_HOUR=50000

@@ -494,6 +494,16 @@ return [
         'slack_webhook'   => env('MONITORING_SLACK_WEBHOOK'),
         'discord_webhook' => env('MONITORING_DISCORD_WEBHOOK'),
 
+        // Telegram: bot (@BotFather) + chat/grupo que recebe os avisos
+        'telegram' => [
+            'bot_token' => env('MONITORING_TELEGRAM_BOT_TOKEN'),
+            'chat_id'   => env('MONITORING_TELEGRAM_CHAT_ID'),
+        ],
+
+        // Fuso do "Horário" nas mensagens (ex.: America/Sao_Paulo). Vazio = o
+        // da aplicação (app.timezone, normalmente UTC).
+        'timezone' => env('MONITORING_ALERTS_TIMEZONE'),
+
         // Email
         'email' => [
             'enabled'  => env('MONITORING_ALERTS_EMAIL_ENABLED', false),

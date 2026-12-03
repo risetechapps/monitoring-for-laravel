@@ -140,7 +140,7 @@ class MonitoringQueryService
         return JsonSql::driver($this->connection());
     }
 
-    private function connection(): \Illuminate\Database\ConnectionInterface
+    private function connection(): \Illuminate\Database\Connection
     {
         return DB::connection($this->connection);
     }
