@@ -1745,6 +1745,9 @@ Configure notificações automáticas para eventos críticos via Slack, Discord,
     // Fuso do "Horário" nas mensagens (vazio = app.timezone)
     'timezone' => env('MONITORING_ALERTS_TIMEZONE'),
 
+    // Nome do servidor, na 1ª linha de toda mensagem (vazio = sem a linha)
+    'server_name' => env('MONITORING_SERVER_NAME'),
+
     // Email
     'email' => [
         'enabled' => true,
@@ -1786,6 +1789,7 @@ MONITORING_TELEGRAM_THREAD_ID=
 MONITORING_WEBHOOK_URL=https://n8n.empresa.com/webhook/monitoring
 MONITORING_WEBHOOK_SECRET=
 MONITORING_ALERTS_TIMEZONE=America/Sao_Paulo
+MONITORING_SERVER_NAME="Servidor de App's"
 MONITORING_ALERTS_EMAIL_TO=devops@empresa.com,admin@empresa.com
 MONITORING_ALERT_EXCEPTION_COOLDOWN=60
 MONITORING_ALERT_ENTRIES_PER_HOUR=50000

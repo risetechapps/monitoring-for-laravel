@@ -6,6 +6,15 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ---
 
+## [Não lançado]
+
+### Adicionado
+- `MONITORING_SERVER_NAME` (`monitoring.alerts.server_name`): nome do servidor
+  na 1ª linha de toda mensagem (`🖥 Servidor de App's`), em todos os canais.
+  Com mais de um servidor mandando para o mesmo chat, é o que diz de onde veio
+  o alerta. Também vai no campo `server` do webhook JSON e no assunto do
+  e-mail. Vazio = mensagem como antes.
+
 ## [1.2.1] - 2026-12-03
 
 ### Corrigido

@@ -518,6 +518,11 @@ return [
         // da aplicação (app.timezone, normalmente UTC).
         'timezone' => env('MONITORING_ALERTS_TIMEZONE'),
 
+        // Nome do servidor, na 1ª linha de toda mensagem (ex.: "Servidor de App's").
+        // Com mais de um servidor mandando para o mesmo chat, é o que diz de onde
+        // veio o alerta. Vazio = sem a linha.
+        'server_name' => env('MONITORING_SERVER_NAME'),
+
         // Email
         'email' => [
             'enabled'  => env('MONITORING_ALERTS_EMAIL_ENABLED', false),

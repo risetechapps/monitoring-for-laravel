@@ -72,12 +72,19 @@ final class AlertMessage
             'Horário' => self::now(),
         ];
 
-        $text = "*{$subject}*\n\n";
+        $server = self::serverName();
+        $text = ($server !== '' ? "🖥 {$server}\n" : '') . "*{$subject}*\n\n";
         foreach ($lines as $label => $value) {
             $text .= "*{$label}:* {$value}\n";
         }
 
         return ['subject' => $subject, 'text' => $text];
+    }
+
+    /** monitoring.alerts.server_name, sem espaços nas pontas ('' = não configurado). */
+    public static function serverName(): string
+    {
+        return trim((string) config('monitoring.alerts.server_name', ''));
     }
 
     /** Agora no fuso de monitoring.alerts.timezone (inválido/vazio = o da app). */

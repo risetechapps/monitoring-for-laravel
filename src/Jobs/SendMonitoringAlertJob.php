@@ -11,6 +11,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use RiseTechApps\Monitoring\Services\Alerts\AlertMessage;
 
 /**
  * Envia as notificações de alerta (Slack/Discord/Telegram/Webhook/Email) FORA da request.
@@ -192,6 +193,7 @@ class SendMonitoringAlertJob implements ShouldQueue
             $body = (string) json_encode([
                 'subject'     => $this->subject,
                 'text'        => $this->message,
+                'server'      => AlertMessage::serverName() ?: null,
                 'app'         => config('app.name'),
                 'environment' => config('app.env'),
                 'host'        => gethostname() ?: null,
@@ -235,10 +237,13 @@ class SendMonitoringAlertJob implements ShouldQueue
             return;
         }
 
-        Mail::raw($this->message, function ($mail) use ($config) {
+        $server = AlertMessage::serverName();
+        $subject = $server !== '' ? "[MONITORING] {$this->subject} · {$server}" : "[MONITORING] {$this->subject}";
+
+        Mail::raw($this->message, function ($mail) use ($config, $subject) {
             $mail->to($config['to'])
                 ->from($config['from'])
-                ->subject("[MONITORING] {$this->subject}");
+                ->subject($subject);
         });
     }
 

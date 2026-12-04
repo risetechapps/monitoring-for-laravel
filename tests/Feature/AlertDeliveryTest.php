@@ -210,6 +210,34 @@ class AlertDeliveryTest extends TestCase
         $this->assertStringContainsString('2026-01-01 12:00:00', AlertMessage::for('exception', $this->exceptionEntry())['text']);
     }
 
+    public function test_server_name_is_the_first_line_when_configured(): void
+    {
+        $this->assertStringStartsWith('*🚨 Exceção*', AlertMessage::for('exception', $this->exceptionEntry())['text']);
+
+        config(['monitoring.alerts.server_name' => "  Servidor de App's "]);
+        $this->assertStringStartsWith("🖥 Servidor de App's\n*🚨 Exceção*\n\n", AlertMessage::for('exception', $this->exceptionEntry())['text']);
+    }
+
+    public function test_server_name_reaches_telegram_and_webhook(): void
+    {
+        config([
+            'monitoring.alerts.server_name' => "Servidor de App's",
+            'monitoring.alerts.telegram' => ['bot_token' => '1:x', 'chat_id' => '42'],
+            'monitoring.alerts.webhook' => ['url' => 'https://hook.test/x', 'format' => 'json'],
+        ]);
+        Http::fake(['*' => Http::response('ok')]);
+        $message = AlertMessage::for('exception', $this->exceptionEntry());
+
+        (new SendMonitoringAlertJob($message['text'], $message['subject'], 'telegram'))->handle();
+        (new SendMonitoringAlertJob($message['text'], $message['subject'], 'webhook'))->handle();
+
+        // 1ª linha sem negrito; o título continua em negrito (o BOLD é ancorado no início da linha).
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.telegram.org')
+            && str_starts_with($request->data()['text'], "🖥 Servidor de App's\n<b>🚨 Exceção</b>"));
+        Http::assertSent(fn ($request) => $request->url() === 'https://hook.test/x'
+            && json_decode($request->body(), true)['server'] === "Servidor de App's");
+    }
+
     private function exceptionEntry(): IncomingEntry
     {
         return IncomingEntry::make([
